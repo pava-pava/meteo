@@ -41,9 +41,34 @@ static_assert(sizeof(METEO_TOKEN) >= 17, "METEO_TOKEN must be at least 16 charac
 char bootId[17];
 char payload[320];
 uint32_t sequence = 0;
-uint32_t lastSampleAt = 0;
+uint32_t windowStartedAt = 0;
+bool windowStarted = false;
 uint32_t lastAttemptAt = 0;
 bool pending = false;
+
+struct Average {
+  float sum = 0;
+  uint32_t count = 0;
+
+  void add(float value) {
+    if (std::isfinite(value)) {
+      sum += value;
+      ++count;
+    }
+  }
+
+  float value() const {
+    return count == 0 ? NAN : sum / count;
+  }
+};
+
+struct {
+  Average temperatureBme;
+  Average temperatureDs;
+  Average humidity;
+  Average pressure;
+  Average co2;
+} window;
 
 void formatMetric(char (&output)[20], float value, int decimals) {
   if (std::isfinite(value)) {
@@ -53,14 +78,14 @@ void formatMetric(char (&output)[20], float value, int decimals) {
   }
 }
 
-bool prepareSample(const Reading& reading) {
+bool prepareSample() {
   char bme[20], ds[20], humidity[20], pressure[20], co2[12];
-  formatMetric(bme, reading.temperatureBme, 2);
-  formatMetric(ds, reading.temperatureDs, 2);
-  formatMetric(humidity, reading.humidity, 2);
-  formatMetric(pressure, reading.pressureMmHg, 1);
-  if (reading.co2Valid) {
-    std::snprintf(co2, sizeof(co2), "%d", reading.co2Ppm);
+  formatMetric(bme, window.temperatureBme.value(), 2);
+  formatMetric(ds, window.temperatureDs.value(), 2);
+  formatMetric(humidity, window.humidity.value(), 2);
+  formatMetric(pressure, window.pressure.value(), 1);
+  if (window.co2.count != 0) {
+    std::snprintf(co2, sizeof(co2), "%ld", std::lround(window.co2.value()));
   } else {
     std::snprintf(co2, sizeof(co2), "null");
   }
@@ -104,12 +129,28 @@ void begin() {
 
 void publish(const Reading& reading) {
   const uint32_t now = millis();
-  if (sequence == 0 || now - lastSampleAt >= sampleIntervalMs) {
-    lastSampleAt = now;
-    ++sequence;
-    pending = prepareSample(reading);
+  if (!windowStarted) {
+    windowStartedAt = now;
+    windowStarted = true;
   }
-  // При сбое Wi-Fi держим только последний отсчёт. Десятидневный буфер находится на роутере.
+  const uint32_t elapsed = now - windowStartedAt;
+  if (elapsed >= sampleIntervalMs) {
+    // Закрываем предыдущее окно до добавления замера с новой отметкой времени.
+    ++sequence;
+    pending = prepareSample();
+    window = {};
+    windowStartedAt = now - elapsed % sampleIntervalMs;
+  }
+
+  window.temperatureBme.add(reading.temperatureBme);
+  window.temperatureDs.add(reading.temperatureDs);
+  window.humidity.add(reading.humidity);
+  window.pressure.add(reading.pressureMmHg);
+  if (reading.co2Valid) {
+    window.co2.add(reading.co2Ppm);
+  }
+
+  // При сбое Wi-Fi сохраняем только последний готовый пакет до закрытия следующего окна.
   if (!pending || WiFi.status() != WL_CONNECTED || now - lastAttemptAt < retryIntervalMs) {
     return;
   }
