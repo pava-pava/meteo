@@ -5,7 +5,13 @@
 #include <bme280/bme280.h>
 #include <display/display.h>
 #include <ds18b20/ds18b20.h>
+#if METEO_ENABLE_SENSEAIR_S8
+#include <senseair_s8/senseair_s8.h>
+namespace co2Sensor = senseair_s8;
+#else
 #include <mhz19b/mhz19b.h>
+namespace co2Sensor = mhz19b;
+#endif
 #include "telemetry/telemetry.h"
 
 void setup() {
@@ -18,8 +24,8 @@ void setup() {
   // SPI назначает D6 как MISO. Вход MH-Z19B на D6 настраиваем после TFT.
   initDisplay();
 #endif
-#if METEO_ENABLE_MHZ19B
-  mhz19b::begin();
+#if METEO_ENABLE_MHZ19B || METEO_ENABLE_SENSEAIR_S8
+  co2Sensor::begin();
 #endif
 #if METEO_ENABLE_BME280
   bme280::begin();
@@ -33,10 +39,10 @@ void setup() {
 }
 
 void loop() {
-#if METEO_ENABLE_MHZ19B
-  [[maybe_unused]] const auto co2 = mhz19b::read();
+#if METEO_ENABLE_MHZ19B || METEO_ENABLE_SENSEAIR_S8
+  [[maybe_unused]] const auto co2 = co2Sensor::read();
 #elif METEO_ENABLE_DISPLAY || METEO_ENABLE_WIFI
-  const mhz19b::Reading co2{0, false};
+  const co2Sensor::Reading co2{0, false};
 #endif
 #if METEO_ENABLE_BME280
   [[maybe_unused]] const auto weather = bme280::read();

@@ -14,12 +14,6 @@ constexpr uint32_t edgeOffsetUs = 2000;
 constexpr uint32_t staleUs = 3 * cycleUs;
 constexpr int rangePpm = METEO_MHZ19B_PWM_RANGE_PPM;
 
-static_assert(METEO_MHZ19B_PWM_PIN != 16, "ESP8266 GPIO16 does not support interrupts");
-static_assert(!METEO_ENABLE_DS18B20 || METEO_MHZ19B_PWM_PIN != METEO_DS18B20_DATA_PIN,
-              "MH-Z19B PWM and DS18B20 must use separate pins");
-static_assert(rangePpm == 2000 || rangePpm == 5000 || rangePpm == 10000,
-              "Select the PWM range of your MH-Z19B module");
-
 uint32_t startedAt;
 bool warmedUp;
 uint32_t lastRiseUs;

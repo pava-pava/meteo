@@ -45,7 +45,7 @@ class Sample(BaseModel):
 BATCH = TypeAdapter(Annotated[list[Sample], Field(min_length=1, max_length=128)])
 
 
-def create_app(database: Path, token: str):
+def create_app(database: Path, token: str, station: str = "meteo-1"):
     database = database.resolve()
 
     @asynccontextmanager
@@ -60,7 +60,7 @@ def create_app(database: Path, token: str):
                     temp_bme_c REAL, temp_ds_c REAL, humidity_pct REAL, pressure_mmhg REAL, co2_ppm INTEGER,
                     PRIMARY KEY (station, boot, seq)
                 );
-                CREATE INDEX IF NOT EXISTS readings_time ON readings(measured_at_ms);
+                CREATE INDEX IF NOT EXISTS readings_station_time ON readings(station, measured_at_ms);
             """)
         yield
 
@@ -113,7 +113,8 @@ def create_app(database: Path, token: str):
         with closing(sqlite3.connect(database)) as db:
             db.row_factory = sqlite3.Row
             latest = db.execute(
-                "SELECT max(measured_at_ms) FROM readings WHERE measured_at_ms <= ?", (now_ms,)
+                "SELECT max(measured_at_ms) FROM readings WHERE station = ? AND measured_at_ms <= ?",
+                (station, now_ms),
             ).fetchone()[0]
             if bucket_ms:
                 averages = ", ".join(f"avg({name}) AS {name}" for name in METRICS)
@@ -121,16 +122,16 @@ def create_app(database: Path, token: str):
                     SELECT max((measured_at_ms / ?) * ?, ?) AS t, {averages},
                            min(co2_ppm) AS co2_min, max(co2_ppm) AS co2_max
                     FROM readings
-                    WHERE measured_at_ms BETWEEN ? AND ?
+                    WHERE station = ? AND measured_at_ms BETWEEN ? AND ?
                     GROUP BY t ORDER BY t
-                """, (bucket_ms, bucket_ms, start_ms, start_ms, end_ms))
+                """, (bucket_ms, bucket_ms, start_ms, station, start_ms, end_ms))
             else:
                 rows = db.execute("""
                     SELECT measured_at_ms AS t, temp_bme_c, temp_ds_c,
                            humidity_pct, pressure_mmhg, co2_ppm
-                    FROM readings WHERE measured_at_ms BETWEEN ? AND ?
+                    FROM readings WHERE station = ? AND measured_at_ms BETWEEN ? AND ?
                     ORDER BY measured_at_ms
-                """, (start_ms, end_ms))
+                """, (station, start_ms, end_ms))
             return {
                 "latest_ms": latest, "start_ms": start_ms, "end_ms": end_ms, "now_ms": now_ms,
                 "bucket_ms": bucket_ms, "rows": [dict(row) for row in rows],
@@ -168,4 +169,5 @@ if __name__ == "__main__":
     if len(token) < 16 or any(char.isspace() for char in token):
         parser.error("expected a token of at least 16 characters without spaces")
     db_path = args.config.resolve().parent / settings.get("database", "data/meteo.sqlite3")
-    serve(create_app(db_path, token), settings.get("listen", "127.0.0.1"), settings.get("port", 8780))
+    app = create_app(db_path, token, settings.get("station", "meteo-1"))
+    serve(app, settings.get("listen", "127.0.0.1"), settings.get("port", 8780))

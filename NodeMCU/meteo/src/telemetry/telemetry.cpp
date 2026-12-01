@@ -9,34 +9,12 @@
 #include <cmath>
 #include <cstdio>
 
-#if !__has_include("meteo_secrets.h")
-#error "Copy src/telemetry/meteo_secrets.h.example to meteo_secrets.h and fill in the settings"
-#endif
-#include "meteo_secrets.h"
-
 namespace telemetry {
 namespace {
 constexpr uint32_t sampleIntervalMs = 30 * 1000;
 constexpr uint32_t retryIntervalMs = 5 * 1000;
 constexpr uint16_t requestTimeoutMs = 700;
 constexpr char station[] = METEO_STATION_ID;
-
-constexpr bool validStationId() {
-  if (sizeof(station) < 2 || sizeof(station) > 33) {
-    return false;
-  }
-  for (size_t i = 0; i + 1 < sizeof(station); ++i) {
-    const char c = station[i];
-    if (!(c >= 'A' && c <= 'Z') && !(c >= 'a' && c <= 'z') &&
-        !(c >= '0' && c <= '9') && c != '_' && c != '-') {
-      return false;
-    }
-  }
-  return true;
-}
-
-static_assert(validStationId(), "METEO_STATION_ID must be 1-32 ASCII letters, digits, underscores or hyphens");
-static_assert(sizeof(METEO_TOKEN) >= 17, "METEO_TOKEN must be at least 16 characters");
 
 char bootId[17];
 char payload[320];

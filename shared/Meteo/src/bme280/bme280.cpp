@@ -78,8 +78,6 @@ bool startSensor() {
 
 void begin() {
 #if defined(ARDUINO_ARCH_AVR)
-  static_assert(METEO_BME280_SDA_PIN == SDA && METEO_BME280_SCL_PIN == SCL,
-                "Use the hardware I2C pins on AVR");
   Wire.begin();
   Wire.setWireTimeout(25000, true);
 #else

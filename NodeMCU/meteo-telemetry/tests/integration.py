@@ -109,6 +109,12 @@ def main():
             historic = sample | {"seq": 3, "measured_at_ms": historic_at, "co2_ppm": 600}
             peak = historic | {"seq": 4, "measured_at_ms": historic_at + 60_000, "co2_ppm": 1200}
             assert api(ingest_url, [historic, peak])[0] == 204
+            other_station = second | {"station": "other-room", "co2_ppm": 2000, "measured_at_ms": sample_at + 45_000}
+            assert api(ingest_url, [other_station])[0] == 204
+            for period in ("1h", "7d"):
+                history = json.loads(api(dashboard_url + "/api/history?period=" + period)[1])
+                assert history["latest_ms"] == second["measured_at_ms"]
+                assert all(row["co2_ppm"] in (885, None) for row in history["rows"])
             earlier_end = historic_at + 120_000
             earlier = json.loads(api(server_url + f"/api/history?period=1h&end_ms={earlier_end}")[1])
             assert earlier["end_ms"] == earlier_end

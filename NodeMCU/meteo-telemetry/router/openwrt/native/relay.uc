@@ -6,6 +6,8 @@ const slots = 28801;
 const recordSize = 32;
 const batchSize = 128;
 const retentionMs = 10 * 86400000;
+const minTimestamp = 1735689600000;
+const maxTimestamp = 4102444800000;
 const fields = [
 	['temp_bme_c', -100, 200, 100],
 	['temp_ds_c', -100, 200, 100],
@@ -195,7 +197,7 @@ function ingest(settings) {
 		return;
 	}
 	const now = nowMs();
-	if (now < 1735689600000) {
+	if (now < minTimestamp || now >= maxTimestamp) {
 		http('503 Service Unavailable');
 		return;
 	}
@@ -234,9 +236,14 @@ if (mode === 'ingest') {
 	const cursor = queue.cursor;
 	const work = ARGV[2];
 	if (mode === 'batch') {
-		expire(queue, nowMs());
+		const now = nowMs();
+		if (now >= minTimestamp && now < maxTimestamp)
+			expire(queue, now);
+		const limit = ARGV[3] === null ? batchSize : int(ARGV[3]);
+		if (limit < 1 || limit > batchSize)
+			die('Invalid batch size');
 		const payload = [];
-		for (let i = 0; i < min(cursor.Count, batchSize); i++)
+		for (let i = 0; i < min(cursor.Count, limit); i++)
 			push(payload, unpack(readRecord(queue, nextIndex(cursor, i)), settings.station));
 		if (length(payload)) {
 			writeJson(work + '/batch.json', payload);
@@ -244,6 +251,23 @@ if (mode === 'ingest') {
 			writeJson(work + '/last.json', { boot: last.boot, seq: last.seq });
 		}
 		print(length(payload));
+	} else if (mode === 'reject') {
+		const last = json(fs.readfile(work + '/last.json'));
+		const id = bootBytes(last.boot) + littleEndian(last.seq, 4);
+		if (cursor.Count > 0) {
+			const data = readRecord(queue, cursor.Head);
+			if (substr(data, 8, 12) === id) {
+				// Replace the diagnostic snapshot before advancing the cursor.
+				const pending = work + '/rejected.json';
+				writeJson(pending, unpack(data, settings.station));
+				if (!fs.rename(pending, settings.spool + '/last-rejected.json'))
+					die('Cannot save rejected sample');
+				cursor.Head = nextIndex(cursor, 1);
+				cursor.Count--;
+				save(queue);
+				warn('Telemetry sample rejected by server: ' + last.boot + '/' + last.seq + '\n');
+			}
+		}
 	} else if (mode === 'ack') {
 		const last = json(fs.readfile(work + '/last.json'));
 		const id = bootBytes(last.boot) + littleEndian(last.seq, 4);

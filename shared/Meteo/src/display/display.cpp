@@ -17,12 +17,25 @@
 #endif
 
 namespace {
+class MeteoDisplay : public Adafruit_ILI9341 {
+ public:
+  using Adafruit_ILI9341::Adafruit_ILI9341;
+  static constexpr int16_t nativeWidth = 320;
+  static constexpr int16_t nativeHeight = 240;
+
+  void setRotation(uint8_t rotation) override {
+    Adafruit_ILI9341::setRotation(rotation);
+    // Keep the address window geometry used by this panel across library installs.
+    const bool swapped = rotation & 1;
+    _width = swapped ? nativeHeight : nativeWidth;
+    _height = swapped ? nativeWidth : nativeHeight;
+  }
+};
+
 #if METEO_TFT_HARDWARE_SPI
-static_assert(METEO_TFT_SCK_PIN == SCK && METEO_TFT_MOSI_PIN == MOSI,
-              "Use the board SPI pins or set METEO_TFT_HARDWARE_SPI to 0");
-Adafruit_ILI9341 tft(METEO_TFT_CS_PIN, METEO_TFT_DC_PIN, METEO_TFT_RST_PIN);
+MeteoDisplay tft(METEO_TFT_CS_PIN, METEO_TFT_DC_PIN, METEO_TFT_RST_PIN);
 #else
-Adafruit_ILI9341 tft(METEO_TFT_CS_PIN, METEO_TFT_DC_PIN, METEO_TFT_MOSI_PIN,
+MeteoDisplay tft(METEO_TFT_CS_PIN, METEO_TFT_DC_PIN, METEO_TFT_MOSI_PIN,
                     METEO_TFT_SCK_PIN, METEO_TFT_RST_PIN);
 #endif
 
@@ -37,8 +50,7 @@ constexpr int16_t co2UnitWidth = 36;
 constexpr int16_t co2UnitGap = 6;
 constexpr int16_t co2FieldHeight = 70;
 #if METEO_TFT_BUFFERED
-constexpr int16_t maxScreenWidth = ILI9341_TFTWIDTH > ILI9341_TFTHEIGHT
-                                      ? ILI9341_TFTWIDTH : ILI9341_TFTHEIGHT;
+constexpr int16_t maxScreenWidth = MeteoDisplay::nativeWidth;
 constexpr int16_t canvasWidth = maxScreenWidth - 2 * margin - co2UnitWidth - co2UnitGap;
 
 // Все поля используют один монохромный буфер размером с самое большое поле.
@@ -52,7 +64,7 @@ struct ValueStyle {
 };
 
 #if defined(ARDUINO_ARCH_AVR)
-constexpr ValueStyle co2Style{&nanoDigits, 6};
+constexpr ValueStyle co2Style{&nanoCo2, 2};
 constexpr ValueStyle valueStyle{&nanoDigits, 3};
 constexpr ValueStyle compactStyle{&nanoDigits, 2};
 #else
@@ -145,6 +157,66 @@ void writeValueField(const DisplayField& field, uint16_t color) {
 
 #endif
 
+#if defined(ARDUINO_ARCH_AVR) && !METEO_TFT_BUFFERED
+void writeNanoDigit(const uint8_t* bitmap, const GFXglyph& glyph, int16_t x,
+                    int16_t baseline, uint8_t scale, uint16_t color) {
+  const uint8_t glyphWidth = pgm_read_byte(&glyph.width);
+  const uint8_t glyphHeight = pgm_read_byte(&glyph.height);
+  const int16_t top = baseline + static_cast<int8_t>(pgm_read_byte(&glyph.yOffset)) * scale;
+  bitmap += pgm_read_word(&glyph.bitmapOffset);
+  const uint8_t width = glyphWidth * scale;
+  uint16_t row[nanoCo2GlyphWidth * co2Style.scale];
+  uint16_t bit = 0;
+
+  tft.startWrite();
+  tft.setAddrWindow(x, top, width, glyphHeight * scale);
+  for (uint8_t y = 0; y < glyphHeight; ++y) {
+    uint8_t pixel = 0;
+    for (uint8_t x = 0; x < glyphWidth; ++x, ++bit) {
+      const bool foreground = pgm_read_byte(bitmap + bit / 8) & (0x80 >> (bit % 8));
+      const uint16_t pixelColor = foreground ? color : backgroundColor;
+      for (uint8_t repeat = 0; repeat < scale; ++repeat) {
+        row[pixel++] = pixelColor;
+      }
+    }
+    for (uint8_t repeat = 0; repeat < scale; ++repeat) {
+      tft.writePixels(row, width);
+    }
+  }
+  tft.endWrite();
+}
+
+bool redrawNanoDigits(const DisplayField& field, const char* text, int16_t cursor,
+                      ValueStyle style, uint16_t color) {
+  const size_t length = strlen(text);
+  if (strlen(field.previous) != length) {
+    return false;
+  }
+  const uint8_t first = pgm_read_word(&style.font->first);
+  // Цифры имеют одинаковую геометрию. Изменение знака или разделителя сдвигает раскладку.
+  for (size_t i = 0; i < length; ++i) {
+    const char previous = field.previous[i];
+    const char current = text[i];
+    if (current < first || current > '9' ||
+        (previous != current && (previous < '0' || previous > '9' || current < '0' || current > '9'))) {
+      return false;
+    }
+  }
+
+  const auto* glyphs = static_cast<const GFXglyph*>(pgm_read_ptr(&style.font->glyph));
+  const auto* bitmap = static_cast<const uint8_t*>(pgm_read_ptr(&style.font->bitmap));
+  for (size_t i = 0; i < length; ++i) {
+    const char current = text[i];
+    const GFXglyph& glyph = glyphs[current - first];
+    if (field.previous[i] != current) {
+      writeNanoDigit(bitmap, glyph, cursor, field.baseline, style.scale, color);
+    }
+    cursor += pgm_read_byte(&glyph.xAdvance) * style.scale;
+  }
+  return true;
+}
+#endif
+
 void drawDisplayValue(DisplayField& field, const char* text, uint16_t color) {
   if (strcmp(field.previous, text) == 0) {
     return;
@@ -158,13 +230,15 @@ void drawDisplayValue(DisplayField& field, const char* text, uint16_t color) {
 #endif
   int16_t left, top;
   uint16_t width, height;
-  drawing->setFont(field.style.font);
-  drawing->setTextSize(field.style.scale);
+  ValueStyle style = field.style;
+  drawing->setFont(style.font);
+  drawing->setTextSize(style.scale);
   drawing->getTextBounds(text, 0, 0, &left, &top, &width, &height);
   // Если число не помещается, пробуем компактный шрифт и только потом подставляем прочерк.
   if (width > static_cast<uint16_t>(field.width)) {
-    drawing->setFont(field.compactStyle.font);
-    drawing->setTextSize(field.compactStyle.scale);
+    style = field.compactStyle;
+    drawing->setFont(style.font);
+    drawing->setTextSize(style.scale);
     drawing->getTextBounds(text, 0, 0, &left, &top, &width, &height);
   }
   if (width == 0 || width > static_cast<uint16_t>(field.width)) {
@@ -174,6 +248,13 @@ void drawDisplayValue(DisplayField& field, const char* text, uint16_t color) {
   if (strcmp(field.previous, text) == 0) {
     return;
   }
+
+#if defined(ARDUINO_ARCH_AVR) && !METEO_TFT_BUFFERED
+  if (redrawNanoDigits(field, text, field.x - left, style, color)) {
+    strcpy(field.previous, text);
+    return;
+  }
+#endif
 
   // Готовим поле целиком в памяти. На экране не появляется пустой кадр между очисткой и текстом.
 #if METEO_TFT_BUFFERED

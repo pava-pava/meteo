@@ -25,6 +25,7 @@ const hourlyPeriods = new Set(["1h", "6h", "24h"]);
 const monthlyPeriods = new Set(["180d", "1y"]);
 const charts = new Map();
 const yRanges = new Map();
+const hiddenSeries = new Set();
 let viewEnd = null;
 let serverNow = 0;
 let drag;
@@ -75,7 +76,8 @@ function draw(data, selected, preview) {
       .filter(([field]) => !field.startsWith("co2_") || field === "co2_ppm" || data.bucket_ms)
       .filter(([field]) => field !== "temp_ds_c" || data.rows.some(row => row[field] !== null))
       .map(([field, label, color]) => ({
-        label, data: points(data.rows, field, gapLimit), borderColor: color,
+        field, label, hidden: hiddenSeries.has(field),
+        data: points(data.rows, field, gapLimit), borderColor: color,
         borderWidth: field === "co2_min" || field === "co2_max" ? 1 : 2,
         spanGaps: false,
         pointRadius: data.rows.length <= 120 ? 2 : ({dataset, dataIndex}) => {
@@ -110,7 +112,15 @@ function draw(data, selected, preview) {
           scales, animation: false, maintainAspectRatio: false, parsing: false,
           interaction: {mode: "nearest", axis: "x", intersect: false},
           plugins: {
-            legend: {display: group.length > 1, labels: {color: "#edf4f6"}},
+            legend: {
+              display: group.length > 1, labels: {color: "#edf4f6"},
+              onClick(event, item, legend) {
+                const field = legend.chart.data.datasets[item.datasetIndex].field;
+                Chart.defaults.plugins.legend.onClick(event, item, legend);
+                if (legend.chart.isDatasetVisible(item.datasetIndex)) hiddenSeries.delete(field);
+                else hiddenSeries.add(field);
+              },
+            },
             tooltip: {callbacks: {title: entries => fullDate.format(entries[0].parsed.x)}},
           },
         },

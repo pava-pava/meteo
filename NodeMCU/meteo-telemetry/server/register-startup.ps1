@@ -25,11 +25,22 @@ foreach ($directory in @($PSScriptRoot, (Split-Path -Parent $python))) {
 if ($LASTEXITCODE -ne 0) { throw 'Cannot grant database write access for LOCAL SERVICE' }
 
 $firewallName = 'MeteoTelemetry-OpenWrt'
-if ($RouterAddress -and -not (Get-NetFirewallRule -Name $firewallName -ErrorAction SilentlyContinue)) {
-    New-NetFirewallRule -Name $firewallName -DisplayName 'Meteo Telemetry from OpenWrt' `
-        -Direction Inbound -Action Allow -Protocol TCP -LocalPort $appSettings.port `
-        -RemoteAddress $RouterAddress.IPAddressToString -LocalAddress $appSettings.listen `
-        -Program $python | Out-Null
+if ($RouterAddress) {
+    $filters = @{
+        Name          = $firewallName
+        Direction     = 'Inbound'
+        Action        = 'Allow'
+        Protocol      = 'TCP'
+        LocalPort     = $appSettings.port
+        RemoteAddress = $RouterAddress.IPAddressToString
+        LocalAddress  = $appSettings.listen
+        Program       = $python
+    }
+    if (Get-NetFirewallRule -Name $firewallName -ErrorAction SilentlyContinue) {
+        Set-NetFirewallRule @filters | Out-Null
+    } else {
+        New-NetFirewallRule @filters -DisplayName 'Meteo Telemetry from OpenWrt' | Out-Null
+    }
 }
 
 $arguments = '"{0}" --config "{1}"' -f $entry, $config
@@ -42,4 +53,4 @@ $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit
     -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
 Register-ScheduledTask -TaskName 'Meteo Telemetry' -Action $action -Trigger $trigger `
-    -Principal $principal -Settings $settings -Description 'Receives and graphs meteorological readings'
+    -Principal $principal -Settings $settings -Description 'Receives and graphs meteorological readings' -Force

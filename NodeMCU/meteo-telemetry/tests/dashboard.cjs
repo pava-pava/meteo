@@ -98,7 +98,20 @@ async function main() {
     assert(radii[0] > 0, "show an isolated reading surrounded by nulls");
     assert(radii[1] > 0, "show an isolated reading after a time gap");
     assert.equal(radii[2], 0, "keep markers hidden on a dense, continuous line");
-    await page.setViewportSize({width: 550, height: 820});
+    const legend = await page.evaluate(() => {
+      const chart = Chart.getChart("temperature");
+      const box = chart.legend.legendHitBoxes[1];
+      const rect = chart.canvas.getBoundingClientRect();
+      return {x: rect.left + box.left + box.width / 2, y: rect.top + box.top + box.height / 2};
+    });
+    await page.mouse.click(legend.x, legend.y);
+    await page.waitForFunction(() => !Chart.getChart("temperature").isDatasetVisible(1));
+    await page.evaluate(() => load());
+    assert(await page.evaluate(() => !Chart.getChart("temperature").isDatasetVisible(1)),
+      "keep a series hidden across history refreshes");
+    await page.setViewportSize({width: 360, height: 820});
+    await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth,
+      null, {timeout: 3000});
     assert.equal(await page.locator(".charts").evaluate(el => getComputedStyle(el).gridTemplateColumns.split(" ").length), 1);
     assert.deepEqual(errors, []);
     console.log("Dashboard charts, history selector, and mobile layout verified in Chromium.");

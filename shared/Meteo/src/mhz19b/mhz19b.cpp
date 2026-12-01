@@ -14,8 +14,6 @@ constexpr uint32_t warmupMs = 1 * 60 * 1000UL;
 constexpr uint32_t responseTimeoutMs = 500;
 constexpr uint8_t readCommand[] = {0xFF, 0x01, 0x86, 0, 0, 0, 0, 0, 0x79};
 
-static_assert(METEO_MHZ19B_ABC == -1 || METEO_MHZ19B_ABC == 0 || METEO_MHZ19B_ABC == 1,
-              "METEO_MHZ19B_ABC must be -1, 0 or 1");
 #if METEO_MHZ19B_ABC != -1
 // Winsen: команда 0x79 не возвращает подтверждения.
 constexpr uint8_t abcMode = METEO_MHZ19B_ABC == 1 ? 0xA0 : 0x00;
