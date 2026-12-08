@@ -25,6 +25,14 @@ class MeteoDisplay : public Adafruit_ILI9341 {
 
   void setRotation(uint8_t rotation) override {
     Adafruit_ILI9341::setRotation(rotation);
+#if !METEO_TFT_BGR
+    // Биты поворота MADCTL совпадают с Adafruit_ILI9341, бит BGR сброшен.
+    constexpr uint8_t mx = 0x40;
+    constexpr uint8_t my = 0x80;
+    constexpr uint8_t mv = 0x20;
+    constexpr uint8_t orientation[] = {mx, mv, my, mx | my | mv};
+    sendCommand(ILI9341_MADCTL, &orientation[rotation % 4], 1);
+#endif
     // Keep the address window geometry used by this panel across library installs.
     const bool swapped = rotation & 1;
     _width = swapped ? nativeHeight : nativeWidth;
@@ -39,13 +47,24 @@ MeteoDisplay tft(METEO_TFT_CS_PIN, METEO_TFT_DC_PIN, METEO_TFT_MOSI_PIN,
                     METEO_TFT_SCK_PIN, METEO_TFT_RST_PIN);
 #endif
 
-constexpr uint16_t backgroundColor = 0x10E4;
-constexpr uint16_t labelColor = 0xA5D9;
-constexpr uint16_t valueColor = 0xEFBE;
-constexpr uint16_t co2Color = 0x7F19;
+constexpr uint16_t legacyColor(uint16_t rgb565) {
+#if METEO_TFT_BGR
+  return rgb565;
+#else
+  // Сохраняем вид прежней палитры после переключения дисплея с BGR на RGB.
+  return ((rgb565 & 0x001F) << 11) | (rgb565 & 0x07E0) | (rgb565 >> 11);
+#endif
+}
+
+constexpr uint16_t backgroundColor = legacyColor(0x10E4);
+constexpr uint16_t labelColor = legacyColor(0xA5D9);
+constexpr uint16_t valueColor = legacyColor(0xEFBE);
+constexpr uint16_t co2Color = legacyColor(0x7F19);
+#if METEO_TFT_CO2_COLOR || METEO_TFT_COLOR_TEST
+constexpr uint16_t co2AmberColor = 0xEE00;
+constexpr uint16_t co2RedColor = 0xF982;
+#endif
 #if METEO_TFT_CO2_COLOR
-constexpr uint16_t co2AmberColor = 0xFE4A;
-constexpr uint16_t co2RedColor = 0xFC30;
 constexpr int co2ReturnOffset = METEO_TFT_CO2_HYSTERESIS_PPM > 0 ? METEO_TFT_CO2_HYSTERESIS_PPM : 1;
 uint16_t activeCo2Color = labelColor;
 
@@ -65,7 +84,7 @@ uint16_t selectCo2Color(int ppm, bool valid, uint16_t previousColor) {
   return co2Color;
 }
 #endif
-constexpr uint16_t dividerColor = 0x3229;
+constexpr uint16_t dividerColor = legacyColor(0x3229);
 constexpr int16_t margin = 12;
 constexpr int16_t columnGap = 7;
 constexpr int16_t co2UnitWidth = 36;
@@ -114,6 +133,37 @@ DisplayField pressureField{};
 void drawCaption(int16_t x, int16_t y, const DisplayCaption& caption) {
   tft.drawBitmap(x, y, caption.pixels, caption.width, caption.height, labelColor);
 }
+
+#if METEO_TFT_COLOR_TEST
+void showColorTest() {
+  constexpr int16_t blockWidth = 32;
+  constexpr int16_t blockHeight = 32;
+  constexpr int16_t gap = 8;
+  constexpr uint16_t colors[] = {
+      ILI9341_RED, ILI9341_GREEN, ILI9341_BLUE, ILI9341_YELLOW, co2AmberColor, co2RedColor};
+  constexpr uint8_t count = sizeof(colors) / sizeof(colors[0]);
+  const int16_t left = (tft.width() - count * blockWidth - (count - 1) * gap) / 2;
+  const int16_t top = (tft.height() - 2 * blockHeight - gap) / 2;
+  tft.fillScreen(ILI9341_BLACK);
+  for (uint8_t i = 0; i < count; ++i) {
+    const int16_t x = left + i * (blockWidth + gap);
+    tft.fillRect(x, top, blockWidth, blockHeight, colors[i]);
+
+    // Нижний ряд передаётся по SPI так же, как буферизованные цифры.
+    uint16_t pixels[blockWidth];
+    for (auto& pixel : pixels) {
+      pixel = colors[i];
+    }
+    tft.startWrite();
+    tft.setAddrWindow(x, top + blockHeight + gap, blockWidth, blockHeight);
+    for (int16_t y = 0; y < blockHeight; ++y) {
+      tft.writePixels(pixels, blockWidth);
+    }
+    tft.endWrite();
+  }
+  delay(4000);
+}
+#endif
 
 void drawDisplayLayout() {
   // Геометрию рассчитываем по размерам драйвера. Подписи и разделитель рисуем при запуске.
@@ -323,6 +373,9 @@ void formatDisplayValue(char (&text)[16], float value, int decimals) {
 void initDisplay() {
   tft.begin();
   tft.setRotation(METEO_TFT_ROTATION);
+#if METEO_TFT_COLOR_TEST
+  showColorTest();
+#endif
   drawDisplayLayout();
 }
 

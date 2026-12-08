@@ -51,6 +51,19 @@
 #define METEO_SENSEAIR_S8_TX_PIN METEO_MHZ19B_TX_PIN  // RX датчика
 #endif
 
+
+// DISPLAY -----------------------------------------------------------------------------------------
+// Пины аппаратного SPI фиксированы. Для других SCK/MOSI выберите программный SPI.
+#define METEO_TFT_HARDWARE_SPI 1
+#define METEO_TFT_SCK_PIN 13
+#define METEO_TFT_MOSI_PIN 11
+#define METEO_TFT_CS_PIN 10
+#define METEO_TFT_DC_PIN 9
+#define METEO_TFT_RST_PIN 8
+#define METEO_TFT_ROTATION 0
+#ifndef METEO_TFT_BGR
+#define METEO_TFT_BGR 1  // Порядок каналов ILI9341: 1 — BGR, 0 — RGB.
+#endif
 // Цвет цифр CO2: 1 — по порогам (ppm), 0 — постоянный.
 #ifndef METEO_TFT_CO2_COLOR
 #define METEO_TFT_CO2_COLOR 0
@@ -64,16 +77,9 @@
 #ifndef METEO_TFT_CO2_HYSTERESIS_PPM
 #define METEO_TFT_CO2_HYSTERESIS_PPM 50  // На сколько ppm ниже порога вернуть прежний цвет.
 #endif
-
-// DISPLAY -----------------------------------------------------------------------------------------
-// Пины аппаратного SPI фиксированы. Для других SCK/MOSI выберите программный SPI.
-#define METEO_TFT_HARDWARE_SPI 1
-#define METEO_TFT_SCK_PIN 13
-#define METEO_TFT_MOSI_PIN 11
-#define METEO_TFT_CS_PIN 10
-#define METEO_TFT_DC_PIN 9
-#define METEO_TFT_RST_PIN 8
-#define METEO_TFT_ROTATION 0
+#ifndef METEO_TFT_COLOR_TEST
+#define METEO_TFT_COLOR_TEST 0  // 1 — показать красный, зелёный, синий и жёлтый при запуске.
+#endif
 #define METEO_TFT_BUFFERED 0  // У Nano 2 КБ SRAM
 
 
@@ -82,6 +88,9 @@ static_assert(METEO_ENABLE_SENSEAIR_S8 == 0 || METEO_ENABLE_SENSEAIR_S8 == 1,
 static_assert(!(METEO_ENABLE_SENSEAIR_S8 && METEO_ENABLE_MHZ19B),
               "Select only one CO2 sensor");
 
+static_assert(METEO_TFT_BGR == 0 || METEO_TFT_BGR == 1, "METEO_TFT_BGR must be 0 or 1");
+static_assert(METEO_TFT_COLOR_TEST == 0 || METEO_TFT_COLOR_TEST == 1,
+              "METEO_TFT_COLOR_TEST must be 0 or 1");
 static_assert(METEO_TFT_CO2_COLOR == 0 || METEO_TFT_CO2_COLOR == 1,
               "METEO_TFT_CO2_COLOR must be 0 or 1");
 #if METEO_ENABLE_DISPLAY && METEO_TFT_CO2_COLOR
