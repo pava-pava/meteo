@@ -48,9 +48,18 @@ $action = New-ScheduledTaskAction -Execute $python -Argument $arguments -Working
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $LogonUser
 $trigger.Delay = 'PT30S'
 $trigger.Repetition = (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 2)).Repetition
+$unlockTrigger = New-CimInstance -ClientOnly -Namespace 'Root/Microsoft/Windows/TaskScheduler' `
+    -ClassName 'MSFT_TaskSessionStateChangeTrigger' -Property @{
+        UserId      = $LogonUser
+        StateChange = [uint32]8  # TASK_SESSION_UNLOCK
+        Enabled     = $true
+        Delay       = 'PT5S'
+    }
+# ScheduledTasks expects the base CIM type when binding the trigger array.
+$unlockTrigger.PSObject.TypeNames.Insert(0, 'Microsoft.Management.Infrastructure.CimInstance#MSFT_TaskTrigger')
 $principal = New-ScheduledTaskPrincipal -UserId 'S-1-5-19' -LogonType ServiceAccount
 $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -ExecutionTimeLimit ([TimeSpan]::Zero) `
     -MultipleInstances IgnoreNew -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
     -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-Register-ScheduledTask -TaskName 'Meteo Telemetry' -Action $action -Trigger $trigger `
+Register-ScheduledTask -TaskName 'Meteo Telemetry' -Action $action -Trigger @($trigger, $unlockTrigger) `
     -Principal $principal -Settings $settings -Description 'Receives and graphs meteorological readings' -Force

@@ -43,6 +43,28 @@ constexpr uint16_t backgroundColor = 0x10E4;
 constexpr uint16_t labelColor = 0xA5D9;
 constexpr uint16_t valueColor = 0xEFBE;
 constexpr uint16_t co2Color = 0x7F19;
+#if METEO_TFT_CO2_COLOR
+constexpr uint16_t co2AmberColor = 0xFE4A;
+constexpr uint16_t co2RedColor = 0xFC30;
+constexpr int co2ReturnOffset = METEO_TFT_CO2_HYSTERESIS_PPM > 0 ? METEO_TFT_CO2_HYSTERESIS_PPM : 1;
+uint16_t activeCo2Color = labelColor;
+
+uint16_t selectCo2Color(int ppm, bool valid, uint16_t previousColor) {
+  if (!valid) {
+    return labelColor;
+  }
+  if (ppm >= METEO_TFT_CO2_RED_PPM ||
+      (previousColor == co2RedColor && ppm > METEO_TFT_CO2_RED_PPM - co2ReturnOffset)) {
+    return co2RedColor;
+  }
+  const bool wasAboveAmber = previousColor == co2AmberColor || previousColor == co2RedColor;
+  if (ppm >= METEO_TFT_CO2_AMBER_PPM ||
+      (wasAboveAmber && ppm > METEO_TFT_CO2_AMBER_PPM - co2ReturnOffset)) {
+    return co2AmberColor;
+  }
+  return co2Color;
+}
+#endif
 constexpr uint16_t dividerColor = 0x3229;
 constexpr int16_t margin = 12;
 constexpr int16_t columnGap = 7;
@@ -312,7 +334,17 @@ void updateDisplay(int co2, bool co2Valid, float temperature, float humidity,
 #else
   snprintf(text, sizeof(text), "%d", co2);
 #endif
-  drawDisplayValue(co2Field, co2Valid ? text : "--", co2Color);
+#if METEO_TFT_CO2_COLOR
+  const uint16_t color = selectCo2Color(co2, co2Valid, activeCo2Color);
+  if (color != activeCo2Color) {
+    // При смене цвета перерисовываем даже те цифры, которые не изменились.
+    co2Field.previous[0] = '\0';
+    activeCo2Color = color;
+  }
+#else
+  const uint16_t color = co2Color;
+#endif
+  drawDisplayValue(co2Field, co2Valid ? text : "--", color);
 
   formatDisplayValue(text, temperature, 1);
   drawDisplayValue(temperatureField, text, valueColor);

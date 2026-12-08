@@ -63,6 +63,20 @@
 #define METEO_SENSEAIR_S8_TX_PIN METEO_MHZ19B_TX_PIN  // RX датчика
 #endif
 
+// Цвет цифр CO2: 1 — по порогам (ppm), 0 — постоянный.
+#ifndef METEO_TFT_CO2_COLOR
+#define METEO_TFT_CO2_COLOR 1
+#endif
+#ifndef METEO_TFT_CO2_AMBER_PPM
+#define METEO_TFT_CO2_AMBER_PPM 800
+#endif
+#ifndef METEO_TFT_CO2_RED_PPM
+#define METEO_TFT_CO2_RED_PPM 1500
+#endif
+#ifndef METEO_TFT_CO2_HYSTERESIS_PPM
+#define METEO_TFT_CO2_HYSTERESIS_PPM 50  // На сколько ppm ниже порога вернуть прежний цвет.
+#endif
+
 // DISPLAY -----------------------------------------------------------------------------------------
 // Пины аппаратного SPI фиксированы. Для других SCK/MOSI выберите программный SPI.
 #define METEO_TFT_HARDWARE_SPI 1
@@ -73,7 +87,6 @@
 #define METEO_TFT_RST_PIN -1  // RST дисплея не управляется GPIO
 #define METEO_TFT_ROTATION 0
 #define METEO_TFT_BUFFERED 1
-
 
 // Telemetry -----------------------------------------------------------------------------------------
 #ifndef METEO_STATION_ID
@@ -97,6 +110,18 @@ static_assert(METEO_ENABLE_MHZ19B == 0 || METEO_ENABLE_MHZ19B == 1,
               "METEO_ENABLE_MHZ19B must be 0 or 1");
 static_assert(METEO_ENABLE_DS18B20 == 0 || METEO_ENABLE_DS18B20 == 1,
               "METEO_ENABLE_DS18B20 must be 0 or 1");
+
+static_assert(METEO_TFT_CO2_COLOR == 0 || METEO_TFT_CO2_COLOR == 1,
+              "METEO_TFT_CO2_COLOR must be 0 or 1");
+#if METEO_ENABLE_DISPLAY && METEO_TFT_CO2_COLOR
+static_assert(0 < METEO_TFT_CO2_AMBER_PPM &&
+                  METEO_TFT_CO2_AMBER_PPM < METEO_TFT_CO2_RED_PPM &&
+                  METEO_TFT_CO2_RED_PPM <= 32767,
+              "CO2 thresholds must satisfy 0 < amber < red <= 32767");
+static_assert(0 <= METEO_TFT_CO2_HYSTERESIS_PPM &&
+                  METEO_TFT_CO2_HYSTERESIS_PPM < METEO_TFT_CO2_AMBER_PPM,
+              "CO2 hysteresis must be nonnegative and below the amber threshold");
+#endif
 
 #if METEO_ENABLE_DISPLAY && METEO_TFT_HARDWARE_SPI
 static_assert(METEO_TFT_SCK_PIN == SCK && METEO_TFT_MOSI_PIN == MOSI,

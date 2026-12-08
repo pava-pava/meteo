@@ -1,8 +1,10 @@
 import argparse
+import asyncio
 import hmac
 import json
 import socket
 import sqlite3
+import sys
 import time
 from contextlib import ExitStack, asynccontextmanager, closing
 from pathlib import Path
@@ -144,9 +146,19 @@ def create_app(database: Path, token: str, station: str = "meteo-1"):
     return app
 
 
+def run_server(app: FastAPI, host: str, port: int, sockets: list[socket.socket] | None = None):
+    server = uvicorn.Server(uvicorn.Config(app, host=host, port=port))
+    if sys.platform == "win32":
+        # A reset during Proactor's accept can close the listener (CPython #93821).
+        with asyncio.Runner(loop_factory=asyncio.SelectorEventLoop) as runner:
+            runner.run(server.serve(sockets=sockets))
+    else:
+        server.run(sockets=sockets)
+
+
 def serve(app: FastAPI, host: str, port: int):
     if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0", "::"):
-        uvicorn.run(app, host=host, port=port)
+        run_server(app, host, port)
         return
 
     # One process listens on the router's LAN address and on localhost.
@@ -157,7 +169,7 @@ def serve(app: FastAPI, host: str, port: int):
         listeners = [lan]
         if address != "127.0.0.1":
             listeners.append(stack.enter_context(socket.create_server(("127.0.0.1", bound_port))))
-        uvicorn.Server(uvicorn.Config(app, host=host, port=bound_port)).run(sockets=listeners)
+        run_server(app, host, bound_port, sockets=listeners)
 
 
 if __name__ == "__main__":
