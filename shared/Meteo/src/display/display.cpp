@@ -130,6 +130,7 @@ DisplayField temperatureField{};
 DisplayField humidityField{};
 DisplayField pressureField{};
 
+
 void drawCaption(int16_t x, int16_t y, const DisplayCaption& caption) {
   tft.drawBitmap(x, y, caption.pixels, caption.width, caption.height, labelColor);
 }
@@ -173,20 +174,37 @@ void drawDisplayLayout() {
   const int16_t co2Y = dividerY - 84;
   const int16_t labelsY = dividerY + 18;
   const int16_t valuesY = labelsY + 22;
-  const int16_t unitsY = valuesY + 34;
   const int16_t valuesBaseline = valuesY + 26;
   const int16_t co2Baseline = co2Y + 58;
+#if defined(ARDUINO_ARCH_ESP8266)
+  const bool wide = tft.width() >= MeteoDisplay::nativeWidth;
+  const int16_t humidityX = wide ? 116 : margin + columnWidth + columnGap;
+  const int16_t pressureX = wide ? 214 : humidityX + columnWidth + columnGap;
+  const int16_t temperatureWidth = humidityX - margin - (wide ? 4 : columnGap);
+  const int16_t humidityWidth = pressureX - humidityX - (wide ? 5 : columnGap);
+  constexpr int16_t pressureRightMargin = 10;
+  const int16_t pressureWidth = tft.width() - pressureRightMargin - pressureX;
+  const int16_t pressureY = valuesBaseline - 30;
+  constexpr int16_t pressureHeight = captionMillimetersStack.height;
+#else
+  const int16_t unitsY = valuesY + 34;
   const int16_t humidityX = margin + columnWidth + columnGap;
   const int16_t pressureX = humidityX + columnWidth + columnGap;
+  const int16_t temperatureWidth = columnWidth;
+  const int16_t humidityWidth = columnWidth;
+  const int16_t pressureWidth = columnWidth;
+  const int16_t pressureY = valuesY;
+  constexpr int16_t pressureHeight = 32;
+#endif
   const int16_t co2UnitX = tft.width() - margin - co2UnitWidth;
   const int16_t co2Width = co2UnitX - margin - co2UnitGap;
 
   co2Field = {margin, co2Y, co2Width, co2FieldHeight, co2Baseline, co2Style, valueStyle, {}};
-  temperatureField = {margin, valuesY, columnWidth, 32, valuesBaseline,
+  temperatureField = {margin, valuesY, temperatureWidth, 32, valuesBaseline,
                       valueStyle, compactStyle, {}};
-  humidityField = {humidityX, valuesY, columnWidth, 32, valuesBaseline,
+  humidityField = {humidityX, valuesY, humidityWidth, 32, valuesBaseline,
                    valueStyle, compactStyle, {}};
-  pressureField = {pressureX, valuesY, columnWidth, 32, valuesBaseline,
+  pressureField = {pressureX, pressureY, pressureWidth, pressureHeight, valuesBaseline,
                    valueStyle, compactStyle, {}};
 
   tft.fillScreen(backgroundColor);
@@ -199,18 +217,20 @@ void drawDisplayLayout() {
   drawCaption(margin, co2Y - 22, captionCo2);
   drawCaption(co2UnitX, co2Baseline - 9, captionPpm);
   tft.drawFastHLine(margin, dividerY, contentWidth, dividerColor);
-  drawCaption(margin, labelsY, captionTemperature.width <= columnWidth
+  drawCaption(margin, labelsY, captionTemperature.width <= temperatureWidth
                                   ? captionTemperature : captionTemperatureCompact);
-  drawCaption(humidityX, labelsY, captionHumidity.width <= columnWidth
+  drawCaption(humidityX, labelsY, captionHumidity.width <= humidityWidth
                                      ? captionHumidity : captionHumidityCompact);
   drawCaption(pressureX, labelsY, captionPressure);
+#if !defined(ARDUINO_ARCH_ESP8266)
   drawCaption(margin, unitsY, captionCelsius);
   drawCaption(humidityX, unitsY, captionPercent);
   drawCaption(pressureX, unitsY, captionMillimeters);
+#endif
 }
 
 #if METEO_TFT_BUFFERED
-void writeValueField(const DisplayField& field, uint16_t color) {
+void writeValueField(const DisplayField& field, uint16_t color, int16_t unitX) {
   constexpr int16_t canvasStride = (canvasWidth + 7) / 8;
   const uint8_t* row = valueCanvas.getBuffer();
 
@@ -220,7 +240,7 @@ void writeValueField(const DisplayField& field, uint16_t color) {
   for (int16_t y = 0; y < field.height; ++y, row += canvasStride) {
     for (int16_t x = 0; x < field.width; ++x) {
       const bool foreground = row[x / 8] & (0x80 >> (x % 8));
-      valueRow[x] = foreground ? color : backgroundColor;
+      valueRow[x] = !foreground ? backgroundColor : (x < unitX ? color : labelColor);
     }
     tft.writePixels(valueRow, field.width);
   }
@@ -289,7 +309,8 @@ bool redrawNanoDigits(const DisplayField& field, const char* text, int16_t curso
 }
 #endif
 
-void drawDisplayValue(DisplayField& field, const char* text, uint16_t color) {
+void drawDisplayValue(DisplayField& field, const char* text, uint16_t color,
+                      const DisplayCaption* unit = nullptr) {
   if (strcmp(field.previous, text) == 0) {
     return;
   }
@@ -303,18 +324,24 @@ void drawDisplayValue(DisplayField& field, const char* text, uint16_t color) {
   int16_t left, top;
   uint16_t width, height;
   ValueStyle style = field.style;
+  constexpr int16_t unitGap = 8;
+  if (strcmp(text, "--") == 0) {
+    unit = nullptr;
+  }
+  const uint16_t valueWidth = field.width - (unit ? unit->width + unitGap : 0);
   drawing->setFont(style.font);
   drawing->setTextSize(style.scale);
   drawing->getTextBounds(text, 0, 0, &left, &top, &width, &height);
   // Если число не помещается, пробуем компактный шрифт и только потом подставляем прочерк.
-  if (width > static_cast<uint16_t>(field.width)) {
+  if (width > valueWidth) {
     style = field.compactStyle;
     drawing->setFont(style.font);
     drawing->setTextSize(style.scale);
     drawing->getTextBounds(text, 0, 0, &left, &top, &width, &height);
   }
-  if (width == 0 || width > static_cast<uint16_t>(field.width)) {
+  if (width == 0 || width > valueWidth) {
     text = "--";
+    unit = nullptr;
     drawing->getTextBounds(text, 0, 0, &left, &top, &width, &height);
   }
   if (strcmp(field.previous, text) == 0) {
@@ -328,14 +355,19 @@ void drawDisplayValue(DisplayField& field, const char* text, uint16_t color) {
   }
 #endif
 
-  // Готовим поле целиком в памяти. На экране не появляется пустой кадр между очисткой и текстом.
+  const int16_t unitX = unit ? width + unitGap : field.width;
+  const int16_t unitY = unit ? field.baseline - (unit->height == 11 ? 11 : 30) : 0;
+  // Число и единицы обновляем одним окном, чтобы убрать следы старого положения.
 #if METEO_TFT_BUFFERED
   if (drawing == &valueCanvas) {
     valueCanvas.fillScreen(0);
     valueCanvas.setTextColor(1);
     valueCanvas.setCursor(-left, field.baseline - field.y);
     valueCanvas.print(text);
-    writeValueField(field, color);
+    if (unit) {
+      valueCanvas.drawBitmap(unitX, unitY - field.y, unit->pixels, unit->width, unit->height, 1);
+    }
+    writeValueField(field, color, unitX);
   } else
 #endif
   {
@@ -344,6 +376,9 @@ void drawDisplayValue(DisplayField& field, const char* text, uint16_t color) {
     tft.setTextColor(color);
     tft.setCursor(field.x - left, field.baseline);
     tft.print(text);
+    if (unit) {
+      drawCaption(field.x + unitX, unitY, *unit);
+    }
   }
   // Сохраняем показанный текст. Следующий такой же результат не потребует записи по SPI.
   strcpy(field.previous, text);
@@ -399,11 +434,20 @@ void updateDisplay(int co2, bool co2Valid, float temperature, float humidity,
 #endif
   drawDisplayValue(co2Field, co2Valid ? text : "--", color);
 
+#if defined(ARDUINO_ARCH_ESP8266)
+  const auto* temperatureUnit = &captionCelsius;
+  const auto* humidityUnit = &captionPercent;
+  const auto* pressureUnit = &captionMillimetersStack;
+#else
+  constexpr const DisplayCaption* temperatureUnit = nullptr;
+  constexpr const DisplayCaption* humidityUnit = nullptr;
+  constexpr const DisplayCaption* pressureUnit = nullptr;
+#endif
   formatDisplayValue(text, temperature, 1);
-  drawDisplayValue(temperatureField, text, valueColor);
+  drawDisplayValue(temperatureField, text, valueColor, temperatureUnit);
   formatDisplayValue(text, humidity, 0);
-  drawDisplayValue(humidityField, text, valueColor);
+  drawDisplayValue(humidityField, text, valueColor, humidityUnit);
   formatDisplayValue(text, pressureMmHg, 0);
-  drawDisplayValue(pressureField, text, valueColor);
+  drawDisplayValue(pressureField, text, valueColor, pressureUnit);
 }
 #endif  // METEO_ENABLE_DISPLAY
