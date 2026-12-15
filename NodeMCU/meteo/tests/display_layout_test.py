@@ -170,6 +170,28 @@ void checkUnits(const DisplayField& field, const char* text, int unitWidth,
     assert(hasInk(right+expectedGap, firstLine + n*13, unitWidth, 11, labelColor));
 }
 
+#if METEO_TFT_HISTORY
+void checkDelta(int co2, float average, const char* expected) {
+  updateDisplayHistory(co2, true, {average, NAN, NAN, NAN});
+  const auto& field = co2DeltaField;
+  assert(field.style.font == historyStyle.font && field.compactStyle.font == historyStyle.font);
+  assert(strcmp(field.previous, expected) == 0);
+
+  int16_t left, top;
+  uint16_t width, height;
+  valueCanvas.setFont(field.style.font);
+  valueCanvas.setTextSize(field.style.scale);
+  valueCanvas.getTextBounds(expected, 0, field.baseline, &left, &top, &width, &height);
+  assert(width <= field.width && top >= field.y && top + height <= field.y + field.height);
+  assert(hasInk(field.x, field.y, 7, field.height, valueColor));
+  assert(hasInk(field.x + width - 1, field.y, 1, field.height, valueColor));
+  if (expected[0] == '+') {
+    // At the left edge, the plus has ink both above and below its horizontal stroke.
+    assert(hasInk(field.x, field.baseline - 8, 7, 3, valueColor));
+    assert(hasInk(field.x, field.baseline - 4, 7, 3, valueColor));
+  }
+}
+#endif
 
 int main() {
   initDisplay();
@@ -177,6 +199,19 @@ int main() {
   checkUnits(temperatureField, "-12,7", 14, temperatureField.baseline-11, 1);
   checkUnits(humidityField, "100", 11, humidityField.baseline-11, 1);
   checkUnits(pressureField, "750", 18, pressureField.baseline-30, 3);
+#if METEO_TFT_HISTORY
+  checkDelta(1050, 830, "+220");
+  checkDelta(65534, 0, "+65534");
+  checkDelta(0, 65534, "-65534");
+  checkDelta(830, 830, "0");
+  updateDisplayHistory(1050, true, {830, -14.2f, 45, 749});
+  assert(strcmp(temperatureHistoryField.previous, "-14,2") == 0);
+  assert(temperatureHistoryField.x == temperatureField.x);
+  assert(humidityHistoryField.x == humidityField.x);
+  assert(pressureHistoryField.x == pressureField.x);
+  assert(temperatureHistoryField.y >= temperatureField.y+temperatureField.height+10);
+  assert(co2AverageField.x == (tft.width() == 320 ? co2DeltaField.x-14 : 92));
+#endif
 
   updateDisplay(1050, true, -55.0f, 48, 1500);
   checkUnits(temperatureField, "-55,0", 14, temperatureField.baseline-11, 1);
@@ -192,6 +227,9 @@ int main() {
   assert(tft.writes == writes);
   initDisplay();
   updateDisplay(620, true, 0.1f, 5, 99);
+#if METEO_TFT_HISTORY
+  updateDisplayHistory(1050, true, {830, -14.2f, 45, 749});
+#endif
   assert(tft.pixels == updated);
 }
 """
@@ -216,12 +254,12 @@ if __name__ == "__main__":
         cpp = work / "display_layout.cpp"
         exe = work / ("display_layout.exe" if os.name == "nt" else "display_layout")
         cpp.write_text(PROGRAM, encoding="utf-8")
-        for rotation in (0, 1):
+        for rotation, history in ((0, 1), (1, 1), (0, 0)):
             subprocess.run(
                 ["g++", "-std=c++11", "-Wall", "-Wextra", "-Werror",
                  "-DARDUINO_ARCH_ESP8266", f"-DMETEO_TFT_ROTATION={rotation}",
-                 "-I", str(work), "-I", str(SOURCE),
+                 f"-DMETEO_TFT_HISTORY={history}", "-I", str(work), "-I", str(SOURCE),
                  str(cpp), "-o", str(exe)], check=True,
             )
             subprocess.run([str(exe)], check=True)
-            print(f"Display layout passed (rotation={rotation})")
+            print(f"Display layout passed (rotation={rotation}, history={history})")

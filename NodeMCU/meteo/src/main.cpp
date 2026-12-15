@@ -14,6 +14,20 @@ namespace co2Sensor = mhz19b;
 #endif
 #include "telemetry/telemetry.h"
 
+#if METEO_ENABLE_DISPLAY && METEO_TFT_HISTORY
+#include "history/display_history.h"
+#if METEO_TFT_HISTORY_PERSIST
+#include "history/display_history_storage.h"
+#endif
+
+namespace {
+DisplayHistory displayHistory;
+#if METEO_TFT_HISTORY_PERSIST
+DisplayHistoryStorage displayHistoryStorage;
+#endif
+}
+#endif
+
 void setup() {
 #if METEO_ENABLE_SERIAL_LOG
   Serial.begin(9600);
@@ -23,6 +37,16 @@ void setup() {
 #if METEO_ENABLE_DISPLAY
   // SPI назначает D6 как MISO. Вход MH-Z19B на D6 настраиваем после TFT.
   initDisplay();
+#if METEO_TFT_HISTORY && METEO_TFT_HISTORY_PERSIST
+  const bool historyStorageReady = displayHistoryStorage.begin(displayHistory);
+#if METEO_ENABLE_SERIAL_LOG
+  if (!historyStorageReady) {
+    Serial.println(F("Meteo history: LittleFS unavailable"));
+  }
+#else
+  (void)historyStorageReady;
+#endif
+#endif
 #endif
 #if METEO_ENABLE_MHZ19B || METEO_ENABLE_SENSEAIR_S8
   co2Sensor::begin();
@@ -62,6 +86,14 @@ void loop() {
   // Если DS18B20 недоступен, используем температуру BME280.
   const float temperature = isfinite(dsTemperature) ? dsTemperature : weather.temperature;
   updateDisplay(co2.ppm, co2.valid, temperature, weather.humidity, weather.pressureMmHg);
+#if METEO_TFT_HISTORY
+  const auto& comparison = displayHistory.record(millis(), co2.valid ? co2.ppm : NAN,
+                                                 temperature, weather.humidity, weather.pressureMmHg);
+  updateDisplayHistory(co2.ppm, co2.valid, comparison);
+#if METEO_TFT_HISTORY_PERSIST
+  displayHistoryStorage.saveIfDue(displayHistory);
+#endif
+#endif
 #endif
 #if METEO_ENABLE_WIFI
   telemetry::publish({weather.temperature, dsTemperature, weather.humidity,

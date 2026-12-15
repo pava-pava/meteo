@@ -93,6 +93,12 @@
 #define METEO_TFT_COLOR_TEST 0  // 1 — показать красный, зелёный, синий и жёлтый при запуске.
 #endif
 #define METEO_TFT_BUFFERED 1
+#ifndef METEO_TFT_HISTORY
+#define METEO_TFT_HISTORY 1  // 1 — сравнение показаний с историей на TFT.
+#endif
+#ifndef METEO_TFT_HISTORY_PERSIST
+#define METEO_TFT_HISTORY_PERSIST 1  // 1 — сохранять историю TFT во флеш раз в час.
+#endif
 
 // Telemetry -----------------------------------------------------------------------------------------
 #ifndef METEO_STATION_ID
@@ -117,6 +123,10 @@ static_assert(METEO_ENABLE_MHZ19B == 0 || METEO_ENABLE_MHZ19B == 1,
 static_assert(METEO_ENABLE_DS18B20 == 0 || METEO_ENABLE_DS18B20 == 1,
               "METEO_ENABLE_DS18B20 must be 0 or 1");
 
+static_assert(METEO_TFT_HISTORY == 0 || METEO_TFT_HISTORY == 1,
+              "METEO_TFT_HISTORY must be 0 or 1");
+static_assert(METEO_TFT_HISTORY_PERSIST == 0 || METEO_TFT_HISTORY_PERSIST == 1,
+              "METEO_TFT_HISTORY_PERSIST must be 0 or 1");
 static_assert(METEO_TFT_BGR == 0 || METEO_TFT_BGR == 1, "METEO_TFT_BGR must be 0 or 1");
 static_assert(METEO_TFT_COLOR_TEST == 0 || METEO_TFT_COLOR_TEST == 1,
               "METEO_TFT_COLOR_TEST must be 0 or 1");

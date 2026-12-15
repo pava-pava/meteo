@@ -12,6 +12,9 @@
 #include <Adafruit_GFX.h>       // include Adafruit graphics library
 #include <Adafruit_ILI9341.h>   // include Adafruit ILI9341 TFT library
 #include "display_fonts.h"
+#if METEO_TFT_HISTORY
+#include "display_history_captions.h"
+#endif
 #if defined(ARDUINO_ARCH_AVR)
 #include "display_fonts_nano.h"
 #endif
@@ -130,6 +133,17 @@ DisplayField temperatureField{};
 DisplayField humidityField{};
 DisplayField pressureField{};
 
+#if METEO_TFT_HISTORY
+constexpr ValueStyle historyStyle{&interSmall, 1};
+constexpr uint16_t increaseColor = METEO_TFT_BGR ? 0x8CFF : 0xFCF1;
+constexpr uint16_t decreaseColor = METEO_TFT_BGR ? 0xBF2E : 0x772E;
+DisplayField co2DeltaField{};
+DisplayField co2AverageField{};
+DisplayField temperatureHistoryField{};
+DisplayField humidityHistoryField{};
+DisplayField pressureHistoryField{};
+int8_t co2ArrowDirection = 0;
+#endif
 
 void drawCaption(int16_t x, int16_t y, const DisplayCaption& caption) {
   tft.drawBitmap(x, y, caption.pixels, caption.width, caption.height, labelColor);
@@ -197,9 +211,24 @@ void drawDisplayLayout() {
   constexpr int16_t pressureHeight = 32;
 #endif
   const int16_t co2UnitX = tft.width() - margin - co2UnitWidth;
-  const int16_t co2Width = co2UnitX - margin - co2UnitGap;
+  int16_t co2Width = co2UnitX - margin - co2UnitGap;
+  int16_t co2Height = co2FieldHeight;
+#if METEO_TFT_HISTORY
+  const int16_t deltaX = wide ? tft.width() - 107 : margin;
+  const int16_t deltaY = wide ? co2Y + 6 : dividerY - 13;
+  const int16_t averageX = wide ? deltaX : deltaX + 80;
+  const int16_t averageY = wide ? deltaY + 24 : dividerY - 24;
+  const int16_t averageRight = wide ? co2UnitX - co2UnitGap : tft.width() - margin;
+  const int16_t historyY = valuesY + 41;
+  constexpr int16_t deltaGlyphHeight = 11;
+  if (wide) {
+    co2Width = deltaX - margin - columnGap;
+  } else {
+    co2Height = averageY - co2Y;
+  }
+#endif
 
-  co2Field = {margin, co2Y, co2Width, co2FieldHeight, co2Baseline, co2Style, valueStyle, {}};
+  co2Field = {margin, co2Y, co2Width, co2Height, co2Baseline, co2Style, valueStyle, {}};
   temperatureField = {margin, valuesY, temperatureWidth, 32, valuesBaseline,
                       valueStyle, compactStyle, {}};
   humidityField = {humidityX, valuesY, humidityWidth, 32, valuesBaseline,
@@ -226,6 +255,25 @@ void drawDisplayLayout() {
   drawCaption(margin, unitsY, captionCelsius);
   drawCaption(humidityX, unitsY, captionPercent);
   drawCaption(pressureX, unitsY, captionMillimeters);
+#endif
+#if METEO_TFT_HISTORY
+  const auto placeHistory = [](DisplayField& field, const DisplayCaption& label,
+                               int16_t x, int16_t y, int16_t width) {
+    drawCaption(x, y, label);
+    const int16_t valueY = y + label.height + 2;
+    field = {x, valueY, width, 15, static_cast<int16_t>(valueY + 11),
+             historyStyle, historyStyle, {}};
+  };
+  const int16_t deltaRight = wide ? tft.width() - margin : averageX;
+  co2DeltaField = {static_cast<int16_t>(deltaX + 14), deltaY,
+                   static_cast<int16_t>(deltaRight - deltaX - 14),
+                   deltaGlyphHeight, static_cast<int16_t>(deltaY + deltaGlyphHeight),
+                   historyStyle, historyStyle, {}};
+  co2ArrowDirection = 0;
+  placeHistory(co2AverageField, captionHistoryDay, averageX, averageY, averageRight - averageX);
+  placeHistory(temperatureHistoryField, captionHistoryYesterday, margin, historyY, temperatureWidth);
+  placeHistory(humidityHistoryField, captionHistoryDay, humidityX, historyY, humidityWidth);
+  placeHistory(pressureHistoryField, captionHistoryWeek, pressureX, historyY, pressureWidth);
 #endif
 }
 
@@ -450,4 +498,41 @@ void updateDisplay(int co2, bool co2Valid, float temperature, float humidity,
   formatDisplayValue(text, pressureMmHg, 0);
   drawDisplayValue(pressureField, text, valueColor, pressureUnit);
 }
+#if METEO_TFT_HISTORY
+void updateDisplayHistory(int co2, bool co2Valid, const DisplayComparison& comparison) {
+  char text[16];
+  int8_t direction = 0;
+  if (co2Valid && isfinite(comparison.co2Day)) {
+    const long delta = co2 - lroundf(comparison.co2Day);
+    snprintf(text, sizeof(text), delta == 0 ? "%ld" : "%+ld", delta);
+    direction = (delta > 0) - (delta < 0);
+  } else {
+    strcpy(text, "--");
+  }
+  drawDisplayValue(co2DeltaField, text, valueColor);
+  if (direction != co2ArrowDirection) {
+    const int16_t x = co2DeltaField.x - 10;
+    const int16_t y = co2DeltaField.y + co2DeltaField.height / 2;
+    tft.fillRect(x - 3, y - 4, 7, 9, backgroundColor);
+    if (direction != 0) {
+      const uint16_t color = direction > 0 ? increaseColor : decreaseColor;
+      const int16_t tip = y - direction * 4;
+      const int16_t wing = y - direction;
+      tft.drawFastVLine(x, y - 4, 9, color);
+      tft.drawLine(x - 3, wing, x, tip, color);
+      tft.drawLine(x + 3, wing, x, tip, color);
+    }
+    co2ArrowDirection = direction;
+  }
+
+  formatDisplayValue(text, comparison.co2Day, 0);
+  drawDisplayValue(co2AverageField, text, labelColor);
+  formatDisplayValue(text, comparison.temperatureYesterday, 1);
+  drawDisplayValue(temperatureHistoryField, text, labelColor);
+  formatDisplayValue(text, comparison.humidityDay, 0);
+  drawDisplayValue(humidityHistoryField, text, labelColor);
+  formatDisplayValue(text, comparison.pressureWeek, 0);
+  drawDisplayValue(pressureHistoryField, text, labelColor);
+}
+#endif
 #endif  // METEO_ENABLE_DISPLAY
