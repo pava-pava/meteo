@@ -12,6 +12,7 @@ namespace co2Sensor = senseair_s8;
 #include <mhz19b/mhz19b.h>
 namespace co2Sensor = mhz19b;
 #endif
+#include "measurement_offsets.h"
 #include "telemetry/telemetry.h"
 
 #if METEO_ENABLE_DISPLAY && METEO_TFT_HISTORY
@@ -64,17 +65,17 @@ void setup() {
 
 void loop() {
 #if METEO_ENABLE_MHZ19B || METEO_ENABLE_SENSEAIR_S8
-  [[maybe_unused]] const auto co2 = co2Sensor::read();
+  [[maybe_unused]] const auto co2 = measurement::adjustCo2(co2Sensor::read());
 #elif METEO_ENABLE_DISPLAY || METEO_ENABLE_WIFI
   const co2Sensor::Reading co2{0, false};
 #endif
 #if METEO_ENABLE_BME280
-  [[maybe_unused]] const auto weather = bme280::read();
+  [[maybe_unused]] const auto weather = measurement::adjustWeather(bme280::read());
 #elif METEO_ENABLE_DISPLAY || METEO_ENABLE_WIFI
   const bme280::Reading weather{NAN, NAN, NAN};
 #endif
 #if METEO_ENABLE_DS18B20
-  [[maybe_unused]] const float dsTemperature = ds18b20::readTemperature();
+  [[maybe_unused]] const float dsTemperature = measurement::adjustDsTemperature(ds18b20::readTemperature());
 #elif METEO_ENABLE_DISPLAY || METEO_ENABLE_WIFI
   const float dsTemperature = NAN;
 #endif

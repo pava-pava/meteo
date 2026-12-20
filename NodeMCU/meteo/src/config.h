@@ -33,6 +33,23 @@
 #endif
 
 
+// Поправки к показаниям. Результат = измеренное значение + поправка.
+#ifndef METEO_BME280_TEMP_OFFSET_C
+#define METEO_BME280_TEMP_OFFSET_C 0.0f
+#endif
+#ifndef METEO_DS18B20_TEMP_OFFSET_C
+#define METEO_DS18B20_TEMP_OFFSET_C 0.0f
+#endif
+#ifndef METEO_BME280_HUMIDITY_OFFSET_PCT
+#define METEO_BME280_HUMIDITY_OFFSET_PCT 0.0f  // Процентные пункты
+#endif
+#ifndef METEO_BME280_PRESSURE_OFFSET_MMHG
+#define METEO_BME280_PRESSURE_OFFSET_MMHG 0.0f  // мм рт. ст.
+#endif
+#ifndef METEO_CO2_OFFSET_PPM
+#define METEO_CO2_OFFSET_PPM 0  // Целое число ppm для выбранного датчика CO2
+#endif
+
 // BME280 ------------------------------------------------------------------------------------------
 #define METEO_BME280_SDA_PIN D3
 #define METEO_BME280_SCL_PIN D4
@@ -123,6 +140,9 @@ static_assert(METEO_ENABLE_MHZ19B == 0 || METEO_ENABLE_MHZ19B == 1,
 static_assert(METEO_ENABLE_DS18B20 == 0 || METEO_ENABLE_DS18B20 == 1,
               "METEO_ENABLE_DS18B20 must be 0 or 1");
 
+static_assert(METEO_CO2_OFFSET_PPM >= -65534 && METEO_CO2_OFFSET_PPM <= 65534 &&
+                  static_cast<int>(METEO_CO2_OFFSET_PPM) == METEO_CO2_OFFSET_PPM,
+              "METEO_CO2_OFFSET_PPM must be an integer between -65534 and 65534");
 static_assert(METEO_TFT_HISTORY == 0 || METEO_TFT_HISTORY == 1,
               "METEO_TFT_HISTORY must be 0 or 1");
 static_assert(METEO_TFT_HISTORY_PERSIST == 0 || METEO_TFT_HISTORY_PERSIST == 1,
