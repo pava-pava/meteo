@@ -64,8 +64,8 @@ constexpr uint16_t labelColor = legacyColor(0xA5D9);
 constexpr uint16_t valueColor = legacyColor(0xEFBE);
 constexpr uint16_t co2Color = legacyColor(0x7F19);
 #if METEO_TFT_CO2_COLOR || METEO_TFT_COLOR_TEST
-constexpr uint16_t co2AmberColor = 0xEE00;
-constexpr uint16_t co2RedColor = 0xF982;
+constexpr uint16_t co2AmberColor = 0xFB01;
+constexpr uint16_t co2RedColor = 0xF9E1;
 #endif
 #if METEO_TFT_CO2_COLOR
 constexpr int co2ReturnOffset = METEO_TFT_CO2_HYSTERESIS_PPM > 0 ? METEO_TFT_CO2_HYSTERESIS_PPM : 1;
@@ -151,11 +151,13 @@ void drawCaption(int16_t x, int16_t y, const DisplayCaption& caption) {
 
 #if METEO_TFT_COLOR_TEST
 void showColorTest() {
-  constexpr int16_t blockWidth = 32;
+  constexpr int16_t blockWidth = 24;
   constexpr int16_t blockHeight = 32;
-  constexpr int16_t gap = 8;
+  constexpr int16_t gap = 6;
+  // Справа от контрольных цветов идут пары «цвет с картинки / цвет цифр».
   constexpr uint16_t colors[] = {
-      ILI9341_RED, ILI9341_GREEN, ILI9341_BLUE, ILI9341_YELLOW, co2AmberColor, co2RedColor};
+      ILI9341_RED, ILI9341_GREEN, ILI9341_BLUE, ILI9341_YELLOW,
+      0xFE4A, co2AmberColor, 0xFC30, co2RedColor};
   constexpr uint8_t count = sizeof(colors) / sizeof(colors[0]);
   const int16_t left = (tft.width() - count * blockWidth - (count - 1) * gap) / 2;
   const int16_t top = (tft.height() - 2 * blockHeight - gap) / 2;
